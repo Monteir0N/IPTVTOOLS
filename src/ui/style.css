@@ -1,0 +1,18 @@
+*{box-sizing:border-box}
+body{margin:0;background:#101418;color:#e8edf2;font:15px/1.4 system-ui,sans-serif;padding:0 16px 40px}
+header{padding:12px 0 6px}header span{color:#8b98a5;margin-left:8px}
+nav{display:flex;flex-wrap:wrap;gap:6px;position:sticky;top:0;background:#101418;padding:6px 0;z-index:1}
+button,input,select{font:inherit;color:inherit;background:#1b222a;border:1px solid #34404c;border-radius:6px;padding:7px 10px;max-width:100%}
+button{cursor:pointer}nav button.on{background:#2563eb;border-color:#2563eb}
+input[type=checkbox]{width:18px;height:18px;padding:0;flex:none}
+section{display:none;max-width:900px}section.on{display:block}
+label{display:block;margin:10px 0}label input:not([type=checkbox]){display:block;width:100%;margin-top:4px}
+label.row{display:flex;gap:8px;align-items:center}
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.bar input{flex:1;min-width:140px}
+ul{list-style:none;padding:0;margin:8px 0}li{border-bottom:1px solid #232c35;padding:7px 0}
+.line{display:flex;gap:8px;align-items:center}.grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.note,small{color:#8b98a5}small{display:block}
+ul ul{margin:4px 0 0 26px}
+#countries{display:flex;flex-wrap:wrap;gap:4px 16px}#countries label{margin:2px 0}
+#status{min-height:1.4em;margin:4px 0;color:#7dd3fc}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}

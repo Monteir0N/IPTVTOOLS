@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mhub" content="app">
+<title>Playlist editor</title>
+<!--@style ui/style.css-->
+</head>
+<body>
+<header><b>Playlist editor</b> <span id="version"></span> <span id="summary"></span></header>
+<nav id="tabs">
+  <button data-tab="open">Playlist</button><button data-tab="groups">Groups</button><button data-tab="fix">Guide ids</button>
+  <button data-tab="guide">Guide</button><button data-tab="save">Save / export</button><button data-tab="log">Log</button>
+</nav>
+<p id="status" role="status"></p>
+<main>
+  <section id="t-open">
+    <label>Playlist address <input id="url" type="password" autocomplete="off" placeholder="http://..."></label>
+    <label class="row"><input id="showUrl" type="checkbox"> show</label>
+    <button id="openUrl">Open address</button>
+    <label>or a file <input id="file" type="file" accept=".m3u,.m3u8,.txt"></label>
+    <h3>Opened before</h3>
+    <ul id="recent"></ul>
+    <p class="note">Addresses stay on this device.</p>
+  </section>
+  <section id="t-groups">
+    <div class="bar">
+      <input id="gsearch" type="search" placeholder="Search groups">
+      <select id="gsort"><option value="name">Name</option><option value="size">Size</option></select>
+      <button id="gall">Keep shown</button><button id="gnone">Leave shown out</button>
+    </div>
+    <ul id="groups"></ul>
+  </section>
+  <section id="t-fix">
+    <div class="bar">
+      <select id="ffilter">
+        <option value="noid">No tvg-id</option><option value="noguide">No guide</option>
+        <option value="other">Guide from another country</option><option value="edited">Edited by me</option><option value="all">All kept</option>
+      </select>
+      <input id="fsearch" type="search" placeholder="Search channels">
+    </div>
+    <p id="fcount" class="note"></p>
+    <ul id="fix"></ul>
+    <button id="fmore">Show more</button>
+  </section>
+  <section id="t-guide">
+    <p id="ginfo"></p>
+    <h3>Countries to download</h3>
+    <div class="bar"><button id="cnone">None</button><button id="call">All</button></div>
+    <div id="countries"></div>
+    <label class="row"><input id="uslocals" type="checkbox"> US local stations (55 MB compressed)</label>
+    <button id="refresh">Download guide now</button>
+  </section>
+  <section id="t-save">
+    <p id="rinfo"></p>
+    <ul id="unused"></ul>
+    <button id="expM3U">Export M3U</button>
+    <label class="row"><input id="repair" type="checkbox" checked> repair entries cut in two</label>
+    <button id="expRules">Export rules</button>
+    <label>Import rules <input id="impRules" type="file" accept=".json"></label>
+    <button id="expList">Export channel list</button>
+    <p class="note">The player does not read the rules yet. Until it does, only the exported M3U changes what it shows.</p>
+  </section>
+  <section id="t-log"><pre id="log"></pre></section>
+</main>
+<!--@script core/keys.js core/m3u.js core/rules.js core/epg-parser.js core/match.js core/refresh.js core/suggest.js ui/app.js-->
+</body>
+</html>

@@ -1,0 +1,1051 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mhub" content="app">
+<title>Playlist editor</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101418;color:#e8edf2;font:15px/1.4 system-ui,sans-serif;padding:0 16px 40px}
+header{padding:12px 0 6px}header span{color:#8b98a5;margin-left:8px}
+nav{display:flex;flex-wrap:wrap;gap:6px;position:sticky;top:0;background:#101418;padding:6px 0;z-index:1}
+button,input,select{font:inherit;color:inherit;background:#1b222a;border:1px solid #34404c;border-radius:6px;padding:7px 10px;max-width:100%}
+button{cursor:pointer}nav button.on{background:#2563eb;border-color:#2563eb}
+input[type=checkbox]{width:18px;height:18px;padding:0;flex:none}
+section{display:none;max-width:900px}section.on{display:block}
+label{display:block;margin:10px 0}label input:not([type=checkbox]){display:block;width:100%;margin-top:4px}
+label.row{display:flex;gap:8px;align-items:center}
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.bar input{flex:1;min-width:140px}
+ul{list-style:none;padding:0;margin:8px 0}li{border-bottom:1px solid #232c35;padding:7px 0}
+.line{display:flex;gap:8px;align-items:center}.grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.note,small{color:#8b98a5}small{display:block}
+ul ul{margin:4px 0 0 26px}
+#countries{display:flex;flex-wrap:wrap;gap:4px 16px}#countries label{margin:2px 0}
+#status{min-height:1.4em;margin:4px 0;color:#7dd3fc}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header><b>Playlist editor</b> <span id="version"></span> <span id="summary"></span></header>
+<nav id="tabs">
+  <button data-tab="open">Playlist</button><button data-tab="groups">Groups</button><button data-tab="fix">Guide ids</button>
+  <button data-tab="guide">Guide</button><button data-tab="save">Save / export</button><button data-tab="log">Log</button>
+</nav>
+<p id="status" role="status"></p>
+<main>
+  <section id="t-open">
+    <label>Playlist address <input id="url" type="password" autocomplete="off" placeholder="http://..."></label>
+    <label class="row"><input id="showUrl" type="checkbox"> show</label>
+    <button id="openUrl">Open address</button>
+    <label>or a file <input id="file" type="file" accept=".m3u,.m3u8,.txt"></label>
+    <h3>Opened before</h3>
+    <ul id="recent"></ul>
+    <p class="note">Addresses stay on this device.</p>
+  </section>
+  <section id="t-groups">
+    <div class="bar">
+      <input id="gsearch" type="search" placeholder="Search groups">
+      <select id="gsort"><option value="name">Name</option><option value="size">Size</option></select>
+      <button id="gall">Keep shown</button><button id="gnone">Leave shown out</button>
+    </div>
+    <ul id="groups"></ul>
+  </section>
+  <section id="t-fix">
+    <div class="bar">
+      <select id="ffilter">
+        <option value="noid">No tvg-id</option><option value="noguide">No guide</option>
+        <option value="other">Guide from another country</option><option value="edited">Edited by me</option><option value="all">All kept</option>
+      </select>
+      <input id="fsearch" type="search" placeholder="Search channels">
+    </div>
+    <p id="fcount" class="note"></p>
+    <ul id="fix"></ul>
+    <button id="fmore">Show more</button>
+  </section>
+  <section id="t-guide">
+    <p id="ginfo"></p>
+    <h3>Countries to download</h3>
+    <div class="bar"><button id="cnone">None</button><button id="call">All</button></div>
+    <div id="countries"></div>
+    <label class="row"><input id="uslocals" type="checkbox"> US local stations (55 MB compressed)</label>
+    <button id="refresh">Download guide now</button>
+  </section>
+  <section id="t-save">
+    <p id="rinfo"></p>
+    <ul id="unused"></ul>
+    <button id="expM3U">Export M3U</button>
+    <label class="row"><input id="repair" type="checkbox" checked> repair entries cut in two</label>
+    <button id="expRules">Export rules</button>
+    <label>Import rules <input id="impRules" type="file" accept=".json"></label>
+    <button id="expList">Export channel list</button>
+    <p class="note">The player does not read the rules yet. Until it does, only the exported M3U changes what it shows.</p>
+  </section>
+  <section id="t-log"><pre id="log"></pre></section>
+</main>
+<script>
+/* keys.js - channel keys. norm() and favKey() are copies of the player's; tests/keys.test.js keeps them in step.
+   When merged into the player, delete this file and use the player's own. */
+var Keys = (function () {
+  'use strict';
+  const norm = s => (s || '').toLowerCase().replace(/\((\d+)\)/g, ' $1 ').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/^\s*(?:pt|es|fr|uk|gb|us|de|it|br|nl|be|ch|at|pl|ro|tr|ru|ar|mx|ca|au|in|pk|ae|sa|eg|ma|dz|tn|ie|se|no|dk|fi|gr|cz|sk|hu|bg|rs|hr|si|ua|il|ir|iq|jp|kr|cn|hk|tw|th|vn|id|my|ph|sg|za|ng|ke|ao|mz|cv|pe|cl|co|ve|uy|py|bo|ec|cu|do|pr|latam|ww)\s*(?::|\||-|\u2013)\s*/, '').replace(/\b(hd|fhd|uhd|sd|4k|hevc|\d{3,4}p)\b/g, '').replace(/[^a-z0-9]/g, '');
+  function favKey(c) { return c.tvgId ? 'id:' + c.tvgId.toLowerCase() : 'nm:' + norm(c.group) + '|' + norm(c.name); }
+  return { norm: norm, favKey: favKey };
+})();
+if (typeof module !== 'undefined') module.exports = Keys;
+/* m3u.js 0.1.0 - lossless M3U/M3U8 reader and writer. Pure (no DOM, no network).
+   Rule: serializeM3U(readM3U(text)) === text, byte for byte, unless something was edited on purpose.
+   Channel fields (name, group, tvgId, tvgName, logo, url) are read the same way as the player's parseM3U. */
+var M3U = (function () {
+  'use strict';
+  var OPTION = /^\s*#(EXTVLCOPT|EXTHTTP|KODIPROP|EXTGRP)\b/i;
+
+  // True when the line ends inside an attribute value: key="value<line break>
+  function openAttr(line) {
+    var re = /[\w-]+="/g, m;
+    while ((m = re.exec(line))) {
+      var end = line.indexOf('"', re.lastIndex);
+      if (end < 0) return true;
+      re.lastIndex = end + 1;
+    }
+    return false;
+  }
+
+  function splitLines(text) {
+    var out = [], re = /([^\n]*?)(\r?\n|$)/g, m;
+    while (re.lastIndex < text.length && (m = re.exec(text))) out.push({ raw: m[1], eol: m[2] });
+    return out;
+  }
+
+  function describe(entry) {
+    var i = entry.inf, ls = entry.lines;
+    var l = ls.slice(i, i + entry.infCount).map(function (x) { return x.raw; }).join('').trim();
+    var a = {}, re = /([\w-]+)="([^"]*)"/g, m;
+    while ((m = re.exec(l))) a[m[1].toLowerCase()] = m[2];
+    var q = l.lastIndexOf('",');
+    var name = (q >= 0 ? l.slice(q + 2) : l.slice(l.indexOf(',') + 1)).trim();
+    entry.name = name || a['tvg-name'] || 'Channel';
+    entry.group = a['group-title'] || '';
+    entry.tvgId = a['tvg-id'] || '';
+    entry.tvgName = a['tvg-name'] || '';
+    entry.logo = a['tvg-logo'] || '';
+    entry.attrs = a;
+  }
+
+  /* -> { bom, items }  where an item is either
+        { type: 'other', lines }                      header, comments, blank lines, anything unknown
+        { type: 'channel', lines, inf, infCount, url, broken, name, group, tvgId, ... }  */
+  function readM3U(text) {
+    var bom = text.charCodeAt(0) === 0xFEFF ? '\uFEFF' : '';
+    var lines = splitLines(bom ? text.slice(1) : text);
+    var items = [], free = [], cur = null;
+    function other(list) {
+      if (!list.length) return;
+      var last = items[items.length - 1];
+      if (last && last.type === 'other') Array.prototype.push.apply(last.lines, list);
+      else items.push({ type: 'other', lines: list.slice() });
+    }
+    // Option lines right before an #EXTINF belong to that channel; everything else stays where it is.
+    function takeOptions() {
+      var k = free.length;
+      while (k > 0 && OPTION.test(free[k - 1].raw)) k--;
+      var opts = free.slice(k);
+      other(free.slice(0, k));
+      free = [];
+      return opts;
+    }
+    for (var n = 0; n < lines.length; n++) {
+      var t = lines[n].raw.trim();
+      if (t.indexOf('#EXTINF') === 0) {
+        if (cur) { other(cur.lines); cur = null; } // an #EXTINF without address: keep as is
+        var opts = takeOptions();
+        cur = { type: 'channel', lines: opts.concat([lines[n]]), inf: opts.length, infCount: 1, url: '', broken: false };
+        var joined = t;
+        while (openAttr(joined) && n + 1 < lines.length && cur.infCount < 4 && lines[n + 1].raw.trim().charAt(0) !== '#') {
+          joined += lines[++n].raw;
+          cur.lines.push(lines[n]);
+          cur.infCount++;
+          cur.broken = true;
+        }
+      } else if (cur) {
+        cur.lines.push(lines[n]);
+        if (t && t.charAt(0) !== '#') {
+          cur.url = t;
+          describe(cur);
+          items.push(cur);
+          cur = null;
+        }
+      } else free.push(lines[n]);
+    }
+    if (cur) other(cur.lines);
+    other(free);
+    return { bom: bom, items: items };
+  }
+
+  function serializeM3U(doc, keep) {
+    var out = [doc.bom];
+    doc.items.forEach(function (it) {
+      if (keep && it.type === 'channel' && !keep(it)) return;
+      it.lines.forEach(function (l) { out.push(l.raw, l.eol); });
+    });
+    return out.join('');
+  }
+
+  function channels(doc) { return doc.items.filter(function (it) { return it.type === 'channel'; }); }
+
+  // Joins an #EXTINF that was cut in two by a line break. Returns true if it changed something.
+  function repairEntry(entry) {
+    if (!entry.broken) return false;
+    var part = entry.lines.slice(entry.inf, entry.inf + entry.infCount);
+    var line = { raw: part.map(function (x) { return x.raw; }).join(''), eol: part[part.length - 1].eol };
+    entry.lines.splice(entry.inf, entry.infCount, line);
+    entry.infCount = 1;
+    entry.broken = false;
+    describe(entry);
+    return true;
+  }
+
+  // Changes (or adds) one attribute of one channel. An edited broken entry is repaired first.
+  function setAttr(entry, key, value) {
+    repairEntry(entry);
+    var v = String(value).replace(/["\r\n]/g, '');
+    var line = entry.lines[entry.inf];
+    var re = new RegExp('(\\s' + key.replace(/[^\w-]/g, '') + '=")[^"]*(")', 'i');
+    if (re.test(line.raw)) line.raw = line.raw.replace(re, function (_, a, b) { return a + v + b; });
+    else line.raw = line.raw.replace(/#EXTINF:\s*-?[\d.]*/, function (h) { return h + ' ' + key + '="' + v + '"'; });
+    describe(entry);
+  }
+
+  return { readM3U: readM3U, serializeM3U: serializeM3U, channels: channels, repairEntry: repairEntry, setAttr: setAttr };
+})();
+if (typeof module !== 'undefined') module.exports = M3U;
+/* rules.js - edits applied on top of a live playlist. Pure (no DOM, no storage). Format: SPEC.md.
+   Works on any channel object with {group, name, tvgId, tvgName}: the player's and M3U's. */
+var Rules = (function () {
+  'use strict';
+  var M = typeof require === 'function' ? require('./m3u.js') : M3U;
+
+  function key(group, name) { return JSON.stringify([group, name]); }
+
+  function empty() { return { format: 'iptv-rules', v: 1, excludeGroups: [], excludeChannels: [], guideIds: [] }; }
+
+  // Accepts an object or JSON text. Unknown fields are kept; wrong formats throw.
+  function load(input) {
+    var r = typeof input === 'string' ? JSON.parse(input) : JSON.parse(JSON.stringify(input));
+    if (!r || r.format !== 'iptv-rules' || r.v !== 1) throw new Error('Not an iptv-rules v1 file');
+    var e = empty();
+    Object.keys(e).forEach(function (k) { if (r[k] === undefined) r[k] = e[k]; });
+    var str = function (x) { return typeof x === 'string'; };
+    var row = function (n) { return function (a) { return Array.isArray(a) && a.length === n && a.every(str); }; };
+    if (!Array.isArray(r.excludeGroups) || !r.excludeGroups.every(str) ||
+        !Array.isArray(r.excludeChannels) || !r.excludeChannels.every(row(2)) ||
+        !Array.isArray(r.guideIds) || !r.guideIds.every(row(3))) throw new Error('Damaged iptv-rules file');
+    return r;
+  }
+
+  function index(r) {
+    var x = { groups: new Set(r.excludeGroups), channels: new Set(), ids: new Map() };
+    r.excludeChannels.forEach(function (a) { x.channels.add(key(a[0], a[1])); });
+    r.guideIds.forEach(function (a) { x.ids.set(key(a[0], a[1]), a[2]); });
+    return x;
+  }
+
+  function excluded(x, c) { return x.groups.has(c.group) || x.channels.has(key(c.group, c.name)); }
+
+  /* -> { channels, removed, unused }
+     channels: the ones kept, in order, the same objects; c.guideId is set ('' = no override) and nothing else changes.
+     unused: rules that matched no channel (renamed or gone at the provider). They are kept, only reported. */
+  function apply(list, rules) {
+    var x = index(rules), seenG = new Set(), seenC = new Set(), out = [];
+    list.forEach(function (c) {
+      var k = key(c.group, c.name);
+      seenG.add(c.group); seenC.add(k);
+      if (excluded(x, c)) return;
+      c.guideId = x.ids.get(k) || '';
+      out.push(c);
+    });
+    return {
+      channels: out,
+      removed: list.length - out.length,
+      unused: {
+        excludeGroups: rules.excludeGroups.filter(function (g) { return !seenG.has(g); }),
+        excludeChannels: rules.excludeChannels.filter(function (a) { return !seenC.has(key(a[0], a[1])); }),
+        guideIds: rules.guideIds.filter(function (a) { return !seenC.has(key(a[0], a[1])); })
+      }
+    };
+  }
+
+  function setGroup(r, group, keep) {
+    r.excludeGroups = r.excludeGroups.filter(function (g) { return g !== group; });
+    if (!keep) r.excludeGroups.push(group);
+  }
+  function setChannel(r, c, keep) {
+    r.excludeChannels = r.excludeChannels.filter(function (a) { return a[0] !== c.group || a[1] !== c.name; });
+    if (!keep) r.excludeChannels.push([c.group, c.name]);
+  }
+  function setGuideId(r, c, id) {
+    r.guideIds = r.guideIds.filter(function (a) { return a[0] !== c.group || a[1] !== c.name; });
+    if (id) r.guideIds.push([c.group, c.name, String(id)]);
+  }
+
+  function groups(list, sort) {
+    var m = new Map();
+    list.forEach(function (c) { m.set(c.group, (m.get(c.group) || 0) + 1); });
+    var out = Array.from(m, function (e) { return { name: e[0], count: e[1] }; });
+    var byName = function (a, b) { return a.name.localeCompare(b.name); };
+    return out.sort(sort === 'size' ? function (a, b) { return b.count - a.count || byName(a, b); } : byName);
+  }
+
+  // What the guide step needs to know. No addresses, no logos.
+  function channelList(list) {
+    var seen = new Set(), out = [];
+    list.forEach(function (c) {
+      var item = { id: c.guideId || c.tvgId || '', name: c.name, tvgName: c.tvgName || '', group: c.group };
+      var k = JSON.stringify(item);
+      if (!seen.has(k)) { seen.add(k); out.push(item); }
+    });
+    return { format: 'iptv-channels', v: 1, channels: out };
+  }
+
+  // New playlist text with the rules applied. opts.repair also joins entries cut by a line break.
+  function exportM3U(text, rules, opts) {
+    var doc = M.readM3U(text), x = index(rules);
+    M.channels(doc).forEach(function (c) {
+      if (opts && opts.repair) M.repairEntry(c);
+      var id = x.ids.get(key(c.group, c.name));
+      if (id && !excluded(x, c)) M.setAttr(c, 'tvg-id', id);
+    });
+    return M.serializeM3U(doc, function (c) { return !excluded(x, c); });
+  }
+
+  return { empty: empty, load: load, apply: apply, setGroup: setGroup, setChannel: setChannel,
+    setGuideId: setGuideId, groups: groups, channelList: channelList, exportM3U: exportM3U };
+})();
+if (typeof module !== 'undefined') module.exports = Rules;
+/* XMLTV parser. Self-contained on purpose (no outside references): its source text is
+   copied into a Web Worker so parsing never blocks the page; the same function is the
+   main-thread fallback if a worker cannot be created (slow=true makes it yield to the UI).
+   `want` = { ids: [lowercase tvg-ids], names: [normalized channel names] } of the playlist:
+   only programmes of channels that match are kept, so the result stays small. */
+async function parseXmltv(buf, lo, hi, want, slow) {
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  /* Channel-name key used to match playlist channels to guide channels (must be identical in both copies):
+     lower-case; keep "(2)"-style numbers; drop other (...) and [...] tags; drop a leading country tag such as
+     "PT:", "PT |", "UK - "; drop quality words (hd, fhd, uhd, sd, 4k, hevc, 720p...); keep only letters and digits. */
+  const norm = s => (s || '').toLowerCase().replace(/\((\d+)\)/g, ' $1 ').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/^\s*(?:pt|es|fr|uk|gb|us|de|it|br|nl|be|ch|at|pl|ro|tr|ru|ar|mx|ca|au|in|pk|ae|sa|eg|ma|dz|tn|ie|se|no|dk|fi|gr|cz|sk|hu|bg|rs|hr|si|ua|il|ir|iq|jp|kr|cn|hk|tw|th|vn|id|my|ph|sg|za|ng|ke|ao|mz|cv|pe|cl|co|ve|uy|py|bo|ec|cu|do|pr|latam|ww)\s*(?::|\||-|\u2013)\s*/, '').replace(/\b(hd|fhd|uhd|sd|4k|hevc|\d{3,4}p)\b/g, '').replace(/[^a-z0-9]/g, '');
+  const loose = id => { const m = /^(.*?)\.([a-z]{2})\d?$/.exec(String(id).toLowerCase().replace(/@[a-z0-9]+/, '')); if (!m) return ''; const k = m[1].replace(/[^a-z0-9]/g, '').replace(/(fhd|uhd|hd|sd)$/, ''); return k ? k + '|' + (m[2] === 'gb' ? 'uk' : m[2]) : ''; }; // +tools
+  let u8 = new Uint8Array(buf);
+  if (u8[0] === 0x1f && u8[1] === 0x8b) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('gzip EPG not supported here, use an uncompressed .xml');
+    u8 = new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  }
+  if (slow) await tick();
+  let td;
+  try {
+    const m = /encoding\s*=\s*["']([\w-]+)/i.exec(new TextDecoder('latin1').decode(u8.subarray(0, 200)));
+    td = new TextDecoder(m ? m[1] : 'utf-8');
+  } catch (e) { td = new TextDecoder(); }
+  const text = td.decode(u8);
+  u8 = null;
+  if (slow) await tick();
+  if (text.indexOf('<programme') < 0 && text.indexOf('<channel') < 0) throw new Error('EPG is not valid XMLTV');
+
+  const xt = s => { // 20261212020000 +0000
+    const m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?\s*([+-]\d{4}|Z)?/.exec(s || '');
+    if (!m) return 0;
+    let t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    const tz = m[7];
+    if (tz && tz !== 'Z') t -= (tz[0] === '-' ? -1 : 1) * (+tz.slice(1, 3) * 60 + +tz.slice(3, 5)) * 60000;
+    return t;
+  };
+  const dec = s => {
+    const c = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(s);
+    if (c) return c[1];
+    return s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e) => {
+      e = e.toLowerCase();
+      if (e === 'amp') return '&'; if (e === 'lt') return '<'; if (e === 'gt') return '>';
+      if (e === 'quot') return '"'; if (e === 'apos') return "'";
+      const n = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      try { return String.fromCodePoint(n); } catch (x) { return ''; }
+    });
+  };
+  const attrs = s => {
+    const a = {};
+    for (const m of s.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) a[m[1]] = m[2] !== undefined ? m[2] : m[3];
+    return a;
+  };
+  const titleRe = /<title\b[^>]*>([\s\S]*?)<\/title>/;
+  const descRe = /<desc\b[^>]*>([\s\S]*?)<\/desc>/;
+  const dnRe = /<display-name\b[^>]*>([\s\S]*?)<\/display-name>/g;
+
+  const wantIds = new Set((want && want.ids) || []);
+  const wantNames = new Set((want && want.names) || []);
+  const wantLoose = new Set((want && want.loose) || []); // +tools
+  const all = want && want.all ? [] : null; // +tools: every channel of the file, for suggestions
+  const keep = new Set(), ids = [], names = [], prog = new Map();
+  let n = 0;
+
+  for (const m of text.matchAll(/<channel\b([^>]*)>([\s\S]*?)<\/channel>/g)) {
+    if (slow && (++n % 200) === 0) await tick();
+    const id = attrs(m[1]).id; if (!id) continue;
+    let k = wantIds.has(id.toLowerCase()) || wantNames.has(norm(id));
+    if (wantLoose.has(loose(id))) k = true; // +tools
+    const list = [];
+    for (const d of m[2].matchAll(dnRe)) {
+      const nm = dec(d[1]); list.push(nm);
+      if (wantNames.has(norm(nm))) k = true;
+    }
+    if (all) all.push([id, list[0] || '']); // +tools
+    if (!k) continue;
+    keep.add(id); ids.push(id);
+    for (const nm of list) names.push([nm, id]);
+  }
+
+  n = 0;
+  for (const m of text.matchAll(/<programme\b([^>]*)>([\s\S]*?)<\/programme>/g)) {
+    if (slow && (++n % 500) === 0) await tick();
+    const a = attrs(m[1]);
+    if (!a.channel || !keep.has(a.channel)) continue;
+    const s = xt(a.start), e = xt(a.stop);
+    if (!s || !e || e < lo || s > hi) continue;
+    let l = prog.get(a.channel); if (!l) prog.set(a.channel, l = []);
+    const t = titleRe.exec(m[2]), d = descRe.exec(m[2]);
+    l.push([s, e, t ? dec(t[1]) : '', d ? dec(d[1]).slice(0, 300) : '']);
+  }
+  for (const l of prog.values()) l.sort((x, y) => x[0] - y[0]);
+  if (all) return { ids, names, prog: [...prog], all }; // +tools
+  return { ids, names, prog: [...prog] };
+}
+
+/* Worker entry. Given {url} it downloads the guide itself (plain fetch, off the page thread);
+   given {buf} it parses a buffer the page already has. Reports {netFail} when the download
+   is not possible (CORS, network, HTTP error) so the page can try another route. */
+function epgWorkerMain() {
+  self.onmessage = async e => {
+    const d = e.data;
+    try {
+      let buf = d.buf, tF = 0;
+      if (d.url) {
+        const t0 = performance.now();
+        try {
+          const res = await fetch(d.url, { credentials: 'omit' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          buf = await res.arrayBuffer();
+        } catch (err) { self.postMessage({ netFail: String((err && err.message) || err) }); return; }
+        tF = performance.now() - t0;
+      }
+      const t1 = performance.now();
+      const data = await parseXmltv(buf, d.lo, d.hi, d.want, false);
+      self.postMessage({ data, tFetch: tF, tParse: performance.now() - t1, size: buf.byteLength });
+    } catch (err) { self.postMessage({ err: String((err && err.message) || err) }); }
+  };
+}
+
+if (typeof module !== 'undefined') module.exports = parseXmltv; // +tools
+/* match.js - which guide channel belongs to which playlist channel, over several guide files. Pure.
+   Order: override / tvg-id, then id ignoring punctuation (same country), then cleaned name, then tvg-name.
+   For names the same country wins; another country is used only when there is nothing else. */
+var Match = (function () {
+  'use strict';
+  var K = typeof require === 'function' ? require('./keys.js') : typeof Keys !== 'undefined' ? Keys : { norm: norm };
+  var NOT_LATIN = /[^\u0000-\u024F\u2000-\u2BFF]/;
+
+  // Countries sharing a language: tried in this order before any other country.
+  var NEAR = { de: 'at ch', at: 'de ch', ch: 'de at fr it', fr: 'be ch ca', be: 'fr nl', nl: 'be', pt: 'br', br: 'pt',
+    es: 'mx ar co cl pe', mx: 'ar co cl pe es', ar: 'mx co cl pe es', us: 'ca uk', ca: 'us uk fr', uk: 'ie us', ie: 'uk' };
+
+  function cc(x) { x = String(x || '').toLowerCase(); return x === 'gb' ? 'uk' : x; }
+  // "@HD" style quality marks can sit before or after the country: name@HD.pt, name.pt@HD
+  function plain(id) { return String(id || '').toLowerCase().replace(/@[a-z0-9]+/, ''); }
+  function idCountry(id) { var m = /\.([a-z]{2})\d?$/.exec(plain(id)); return m ? cc(m[1]) : ''; }
+  function looseId(id) {
+    var m = /^(.*?)\.([a-z]{2})\d?$/.exec(plain(id));
+    if (!m) return '';
+    var k = m[1].replace(/[^a-z0-9]/g, '').replace(/(fhd|uhd|hd|sd)$/, '');
+    return k ? k + '|' + cc(m[2]) : '';
+  }
+  // Country code written before the name: "PT: x", "PT | x", "PT - x", "|PT| x", "[PT] x", "(PT) x", and "PT x"
+  // for codes that are not also common words.
+  var PREFIX = /^\s*(?:\|\s*([A-Z]{2})\s*\||\[([A-Z]{2})\]|\(([A-Z]{2})\)|([A-Z]{2})\s*[:|\-]|(PT|ES|FR|UK|DE|BR|NL|BE|PL|RO|TR|MX|CH|GR|HU|CZ|BG|RS|HR|DK|SE|FI)(?=\s))\s*[:|\-]?\s*/;
+  function namePrefix(s) {
+    var m = PREFIX.exec(s || '');
+    return m ? { code: cc(m[1] || m[2] || m[3] || m[4] || m[5]), rest: s.slice(m[0].length) } : null;
+  }
+  // The code before the name, else at the start of the group, else the tvg-id suffix.
+  function channelCountry(c) {
+    var p = namePrefix(c.name);
+    if (p) return p.code;
+    var m = /^\s*([A-Z]{2})\s*(?:-|\||:)/.exec(c.group);
+    return m ? cc(m[1]) : idCountry(c.id);
+  }
+  // norm() keeps only a-z and 0-9, so a Cyrillic or Arabic name can shrink to "1". Never match on that.
+  function nameKey(s) {
+    var k = K.norm(s);
+    return k && !(NOT_LATIN.test(s) && !/[a-z]{2}/.test(k)) ? k : '';
+  }
+  // The player's key first, then the key without a leading country code the player does not remove.
+  function nameKeys(s) {
+    if (!s) return [];
+    var p = namePrefix(s), a = nameKey(s), b = p ? nameKey(p.rest) : '';
+    return [a, b === a ? '' : b].filter(Boolean);
+  }
+
+  // What the parser must keep from each guide file.
+  function want(list) {
+    var ids = new Set(), names = new Set(), loose = new Set();
+    list.channels.forEach(function (c) {
+      if (c.id) { ids.add(c.id.toLowerCase()); if (looseId(c.id)) loose.add(looseId(c.id)); }
+      [c.name, c.tvgName].forEach(function (s) { nameKeys(s).forEach(function (k) { names.add(k); }); });
+    });
+    return { ids: Array.from(ids), names: Array.from(names), loose: Array.from(loose) };
+  }
+
+  function createBuilder(list) {
+    var byId = new Map(), byLoose = new Map(), byName = new Map(), prog = new Map();
+    function push(m, k, id) { if (!k) return; var l = m.get(k); if (!l) m.set(k, l = []); if (l.indexOf(id) < 0) l.push(id); }
+
+    // parsed = result of parseXmltv for one file. Add files in order of preference: the first one with an id wins.
+    function add(parsed) {
+      var fresh = new Set();
+      parsed.prog.forEach(function (p) { if (!prog.has(p[0])) { prog.set(p[0], p[1]); fresh.add(p[0]); } });
+      fresh.forEach(function (id) {
+        byId.set(id.toLowerCase(), id);
+        push(byLoose, looseId(id), id);
+        push(byName, nameKey(id), id);
+      });
+      parsed.names.forEach(function (n) { if (fresh.has(n[1])) push(byName, nameKey(n[0]), n[1]); });
+    }
+
+    function find(c) {
+      var country = channelCountry(c), id = c.id && byId.get(c.id.toLowerCase());
+      if (id) return [id, 'id'];
+      var l = c.id && byLoose.get(looseId(c.id));
+      if (l) return [l[0], 'loose-id'];
+      var lists = [c.name, c.tvgName].map(function (s) {
+        return nameKeys(s).reduce(function (all, k) { return all.concat(byName.get(k) || []); }, []);
+      });
+      for (var i = 0; i < 2; i++) {
+        var same = lists[i].filter(function (x) { return !country || idCountry(x) === country; });
+        if (same.length) return [same[0], 'name'];
+      }
+      var all = lists[0].concat(lists[1]), near = (NEAR[country] || '').split(' ');
+      for (var j = 0; j < near.length; j++) {
+        var hit = near[j] && all.find(function (x) { return idCountry(x) === near[j]; });
+        if (hit) return [hit, 'other-country'];
+      }
+      var any = all[0];
+      return any ? [any, 'other-country'] : null;
+    }
+
+    function result() {
+      var assign = [], used = new Set(), stats = { total: list.channels.length, id: 0, 'loose-id': 0, name: 0, 'other-country': 0, none: 0 };
+      list.channels.forEach(function (c) {
+        var hit = find(c);
+        if (!hit) { stats.none++; return; }
+        stats[hit[1]]++;
+        used.add(hit[0]);
+        assign.push([c.group, c.name, c.id, hit[0], hit[1]]);
+      });
+      return {
+        format: 'iptv-guide', v: 1, assign: assign, stats: stats,
+        prog: Array.from(used, function (id) { return [id, prog.get(id)]; })
+      };
+    }
+    return { add: add, result: result };
+  }
+
+  // Sets c.epgId (or null) on playlist channels from a finished guide. Returns how many have one.
+  function assignTo(channels, guide) {
+    var m = new Map(), n = 0;
+    guide.assign.forEach(function (a) { m.set(JSON.stringify([a[0], a[1], a[2]]), a[3]); });
+    channels.forEach(function (c) {
+      c.epgId = m.get(JSON.stringify([c.group, c.name, c.guideId || c.tvgId || ''])) || null;
+      if (c.epgId) n++;
+    });
+    return n;
+  }
+
+  return { want: want, createBuilder: createBuilder, assignTo: assignTo, looseId: looseId, idCountry: idCountry, channelCountry: channelCountry, nameKey: nameKey, nameKeys: nameKeys };
+})();
+if (typeof module !== 'undefined') module.exports = Match;
+/* refresh.js - decides when to rebuild the guide, which epgshare01 files to read, and keeps the last good one.
+   No DOM and no network of its own: the caller passes the storage and the loaders (io). Needs match.js. */
+var Refresh = (function () {
+  'use strict';
+  var M = typeof require === 'function' ? require('./match.js') : Match;
+  var BASE = 'https://epgshare01.online/epgshare01/';
+  var DAY = 864e5, HOUR = 36e5, MIN_CHANNELS = 20;
+
+  // File names in the site's directory listing.
+  function parseIndex(html) {
+    var out = [], re = /href="(epg_ripper_[A-Za-z0-9_.-]+\.xml\.gz)"/g, m;
+    while ((m = re.exec(html))) if (out.indexOf(m[1]) < 0) out.push(m[1]);
+    return out;
+  }
+
+  // One entry per country with enough channels, biggest first. US local stations only when asked (55 MB gzipped).
+  function pickFiles(names, list, opts) {
+    var count = new Map(), bein = false;
+    list.channels.forEach(function (c) {
+      var k = M.channelCountry(c);
+      if (k) count.set(k, (count.get(k) || 0) + 1);
+      if (!bein && /bein/i.test(c.name)) bein = true;
+    });
+    var files = [], missing = [], chosen = opts && opts.countries;
+    function take(re) {
+      var hit = names.filter(function (n) { return re.test(n) && files.indexOf(n) < 0; });
+      Array.prototype.push.apply(files, hit);
+      return hit.length;
+    }
+    Array.from(count).filter(function (e) { return chosen ? chosen.indexOf(e[0]) >= 0 : e[1] >= ((opts && opts.minChannels) || MIN_CHANNELS); })
+      .sort(function (a, b) { return b[1] - a[1]; })
+      .forEach(function (e) {
+        if (!take(new RegExp('^epg_ripper_' + e[0].toUpperCase() + '\\d+\\.xml\\.gz$'))) missing.push(e[0]);
+      });
+    if (bein && (!chosen || chosen.indexOf('qa') >= 0)) take(/^epg_ripper_BEIN\d+\.xml\.gz$/);
+    if (opts && opts.usLocals) take(/^epg_ripper_US_LOCALS\d+\.xml\.gz$/);
+    return { files: files, missing: missing };
+  }
+
+  function signature(list, opts) {
+    var s = JSON.stringify([list.channels, !!(opts && opts.usLocals), (opts && opts.countries) || null]), h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return list.channels.length + ':' + h;
+  }
+
+  // Due when there is no guide, the channels changed or it is a day old; after a failure wait an hour.
+  function isDue(rec, sig, now, force) {
+    if (force || !rec) return true;
+    if (rec.tried && now - rec.tried < HOUR) return false;
+    return !rec.guide || rec.sig !== sig || now - rec.at >= DAY;
+  }
+
+  function safe(e) { // host names only, never whole addresses
+    return String((e && e.message) || e).replace(/\bhttps?:\/\/([^\/\s?#]*@)?([^\/\s?#]+)\S*/g, '$2').slice(0, 120);
+  }
+
+  function upcoming(guide, lo) {
+    return guide.prog.some(function (p) { return p[1].some(function (x) { return x[1] > lo; }); });
+  }
+
+  // Some files failed: keep what the previous guide knew for channels that are now missing or worse.
+  function carryOver(next, prev, lo) {
+    var key = function (a) { return JSON.stringify([a[0], a[1], a[2]]); };
+    var have = new Map(next.assign.map(function (a, i) { return [key(a), i]; }));
+    var prog = new Map(next.prog), old = new Map(prev.prog);
+    prev.assign.forEach(function (a) {
+      var i = have.get(key(a));
+      if (i !== undefined && !(next.assign[i][4] === 'other-country' && a[4] !== 'other-country')) return;
+      var rest = prog.get(a[3]) || (old.get(a[3]) || []).filter(function (x) { return x[1] > lo; });
+      if (!rest.length) return;
+      prog.set(a[3], rest);
+      if (i === undefined) next.assign.push(a); else next.assign[i] = a;
+    });
+    var used = new Set(next.assign.map(function (a) { return a[3]; }));
+    next.prog = Array.from(prog).filter(function (p) { return used.has(p[0]); });
+  }
+
+  /* o: { list, playlistId, store: {get, set}, loadIndex(url) -> html, loadFile(url, lo, hi, want) -> parseXmltv result,
+          now?, force?, usLocals?, minChannels?, onProgress?(done, total, file) }
+     -> { status: 'fresh' | 'updated' | 'partial' | 'kept' | 'failed', guide, errors: [text] } */
+  async function run(o) {
+    var now = o.now || Date.now(), lo = now - 6 * HOUR, hi = now + 3 * DAY, key = 'guide:' + o.playlistId;
+    var rec = (await o.store.get(key)) || null, sig = signature(o.list, o), errors = [];
+    var prev = rec && rec.guide;
+    if (!isDue(rec, sig, now, o.force)) return { status: 'fresh', guide: prev || null, errors: errors };
+
+    async function keep(status) {
+      await o.store.set(key, { at: rec ? rec.at : 0, sig: rec ? rec.sig : '', names: rec ? rec.names : [], guide: prev || null, tried: now });
+      return { status: prev ? status : 'failed', guide: prev || null, errors: errors };
+    }
+
+    var names = [];
+    try { names = parseIndex(await o.loadIndex(BASE)); } catch (e) { errors.push('index: ' + safe(e)); }
+    if (!names.length) names = (rec && rec.names) || [];
+    var picked = pickFiles(names, o.list, o);
+    if (!picked.files.length) { if (!errors.length) errors.push('no guide file for these channels'); return keep('kept'); }
+
+    var builder = M.createBuilder(o.list), want = M.want(o.list), ok = 0, catalog = new Map();
+    want.all = true;
+    for (var i = 0; i < picked.files.length; i++) { // one at a time: the files are large once unpacked
+      var f = picked.files[i];
+      if (o.onProgress) o.onProgress(i, picked.files.length, f);
+      try {
+        var parsed = await o.loadFile(BASE + f, lo, hi, want);
+        builder.add(parsed); ok++;
+        (parsed.all || []).forEach(function (c) { if (!catalog.has(c[0])) catalog.set(c[0], c[1]); });
+      }
+      catch (e) { errors.push(f + ': ' + safe(e)); }
+    }
+    if (!ok) return keep('kept');
+
+    var guide = builder.result();
+    if (errors.length && prev) carryOver(guide, prev, lo);
+    if (!guide.assign.length) { errors.push('the new guide is empty'); return keep('kept'); }
+    if (prev && rec.sig === sig && guide.assign.length < prev.assign.length / 2 && upcoming(prev, now)) {
+      errors.push('the new guide has less than half the channels of the old one');
+      return keep('kept');
+    }
+    if (!errors.length) await o.store.set('catalog:' + o.playlistId, Array.from(catalog));
+    await o.store.set(key, { at: now, sig: sig, names: names, guide: guide, tried: errors.length ? now : 0 });
+    return { status: errors.length ? 'partial' : 'updated', guide: guide, errors: errors };
+  }
+
+  return { BASE: BASE, parseIndex: parseIndex, pickFiles: pickFiles, signature: signature, isDue: isDue, run: run };
+})();
+if (typeof module !== 'undefined') module.exports = Refresh;
+/* suggest.js - likely guide channels for one playlist channel. Pure. catalog = [[id, display name]]. Needs match.js. */
+var Suggest = (function () {
+  'use strict';
+  var M = typeof require === 'function' ? require('./match.js') : Match;
+
+  function create(catalog) {
+    var rows = catalog.map(function (c) {
+      var base = M.looseId(c[0]).split('|')[0];
+      return { id: c[0], name: c[1], country: M.idCountry(c[0]), keys: [M.nameKey(c[1]), base].filter(Boolean), text: (c[0] + ' ' + c[1]).toLowerCase() };
+    });
+    function top(scored, n) {
+      return scored.sort(function (a, b) { return b[0] - a[0] || a[1].id.length - b[1].id.length; })
+        .slice(0, n).map(function (x) { return { id: x[1].id, name: x[1].name, country: x[1].country }; });
+    }
+    // 3 same key, 2 one starts with the other, 1 one contains the other; +0.5 same country.
+    function forChannel(c, n) {
+      var keys = M.nameKeys(c.name).concat(M.nameKeys(c.tvgName)), country = M.channelCountry(c), out = [];
+      rows.forEach(function (r) {
+        var best = 0;
+        keys.forEach(function (a) {
+          r.keys.forEach(function (b) {
+            var s = a === b ? 3 : Math.min(a.length, b.length) < 4 ? 0 : (a.indexOf(b) === 0 || b.indexOf(a) === 0) ? 2
+              : (a.indexOf(b) >= 0 || b.indexOf(a) >= 0) ? 1 : 0;
+            if (s > best) best = s;
+          });
+        });
+        if (best) out.push([best + (country && r.country === country ? 0.5 : 0), r]);
+      });
+      return top(out, n || 6);
+    }
+    function search(text, n) { // every word must appear in the id or the name
+      var words = String(text).toLowerCase().split(/\s+/).filter(Boolean);
+      if (!words.length) return [];
+      return top(rows.filter(function (r) { return words.every(function (w) { return r.text.indexOf(w) >= 0; }); })
+        .map(function (r) { return [0, r]; }), n || 8);
+    }
+    return { forChannel: forChannel, search: search };
+  }
+  return { create: create };
+})();
+if (typeof module !== 'undefined') module.exports = Suggest;
+/* app.js - the page: DOM, storage and downloads. All the logic is in ../core. */
+(async () => {
+  'use strict';
+  const VERSION = '0.5.0'; // editor page
+  const $ = s => document.querySelector(s);
+  const host = window.mhub || null;
+  const el = (tag, props, ...kids) => {
+    const e = document.createElement(tag);
+    Object.assign(e, props || {});
+    for (const k of kids) if (k) e.append(k);
+    return e;
+  };
+
+  // ---------- storage: everything in IndexedDB (rules and guide can exceed the host's per-value limit) ----------
+  const mem = new Map();
+  const db = await new Promise(res => {
+    try {
+      const r = indexedDB.open('iptv-tools', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result); r.onerror = () => res(null);
+    } catch (e) { res(null); }
+  });
+  const tx = (mode, fn) => new Promise((res, rej) => {
+    const t = db.transaction('kv', mode), r = fn(t.objectStore('kv'));
+    t.oncomplete = () => res(r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+  const store = {
+    get: async k => db ? tx('readonly', s => s.get(k)) : mem.get(k),
+    set: async (k, v) => { if (db) await tx('readwrite', s => s.put(v, k)); else mem.set(k, v); }
+  };
+
+  // ---------- log (host names only) ----------
+  const logLines = ['version ' + VERSION + (host ? ' · mHub host' : ' · plain browser') + (db ? '' : ' · no IndexedDB: nothing will be kept')];
+  const hostOf = u => { try { return new URL(u).host; } catch (e) { return '?'; } };
+  const clean = s => String((s && s.message) || s).replace(/\bhttps?:\/\/\S+/g, u => hostOf(u));
+  const log = s => { logLines.push(new Date().toTimeString().slice(0, 8) + ' ' + clean(s)); $('#log').textContent = logLines.join('\n'); };
+  const status = s => { $('#status').textContent = s; };
+
+  // ---------- state ----------
+  let text = '', channels = [], pid = '', label = '';
+  let rules = Rules.empty(), guide = null, record = null, suggester = null, countries = null, usLocals = false, busy = false;
+  let shown = 100;
+  const openGroups = new Set();
+  const kept = () => Rules.apply(channels, rules).channels;
+  const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+
+  async function save() {
+    await store.set('rules:' + pid, rules);
+    renderTop();
+  }
+  function renderTop() {
+    $('#version').textContent = 'v' + VERSION;
+    $('#summary').textContent = channels.length ? label + ' · ' + kept().length + ' of ' + channels.length + ' channels kept' : '';
+  }
+
+  // ---------- opening ----------
+  async function openText(body, id, name) {
+    const doc = M3U.readM3U(body), chs = M3U.channels(doc);
+    if (!chs.length) { status('No channels found in this file.'); return; }
+    text = body; channels = chs; pid = hash(id); label = name; openGroups.clear(); shown = 100;
+    rules = Rules.empty();
+    try { const saved = await store.get('rules:' + pid); if (saved) rules = Rules.load(saved); }
+    catch (e) { log('saved rules not readable: ' + e.message); }
+    const prefs = (await store.get('prefs:' + pid)) || {};
+    countries = prefs.countries || null; usLocals = !!prefs.usLocals;
+    record = (await store.get('guide:' + pid)) || null;
+    guide = record && record.guide;
+    const cat = await store.get('catalog:' + pid);
+    suggester = cat ? Suggest.create(cat) : null;
+    const broken = chs.filter(c => c.broken).length;
+    log('opened ' + name + ': ' + chs.length + ' channels, ' + broken + ' cut in two');
+    status(chs.length + ' channels' + (broken ? ', ' + broken + ' broken entries (export can repair them)' : ''));
+    renderTop(); tab('groups');
+    if (guide && Refresh.isDue(record, Refresh.signature(channelList(), prefsFor()), Date.now())) refresh(false);
+  }
+
+  async function openUrl(url) {
+    status('Loading from ' + hostOf(url) + '…');
+    try {
+      const res = await (host ? host.fetch(url) : fetch(url));
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      await openText(await res.text(), url, hostOf(url));
+      const recent = ((await store.get('recent')) || []).filter(r => r.url !== url);
+      recent.unshift({ url: url, name: hostOf(url) });
+      await store.set('recent', recent.slice(0, 8));
+      renderRecent();
+    } catch (e) {
+      log('open failed (' + hostOf(url) + '): ' + clean(e));
+      status('Could not load it: ' + clean(e) + (host ? '' : '. A plain browser may block this address; choose a file instead.'));
+    }
+  }
+
+  async function renderRecent() {
+    const list = (await store.get('recent')) || [];
+    $('#recent').replaceChildren(...list.map((r, i) => el('li', { className: 'line' },
+      el('span', { className: 'grow', textContent: r.name }),
+      el('button', { textContent: 'Open', onclick: () => openUrl(r.url) }),
+      el('button', { textContent: 'Forget', onclick: async () => { list.splice(i, 1); await store.set('recent', list); renderRecent(); } }))));
+  }
+
+  // ---------- groups ----------
+  function shownGroups() {
+    const q = $('#gsearch').value.trim().toLowerCase();
+    return Rules.groups(channels, $('#gsort').value).filter(g => !q || g.name.toLowerCase().includes(q));
+  }
+  function renderGroups() {
+    const byGroup = new Map();
+    for (const c of channels) { let l = byGroup.get(c.group); if (!l) byGroup.set(c.group, l = []); l.push(c); }
+    const off = new Set(rules.excludeChannels.map(a => JSON.stringify(a)));
+    $('#groups').replaceChildren(...shownGroups().map(g => {
+      const keep = !rules.excludeGroups.includes(g.name), list = byGroup.get(g.name);
+      const out = list.filter(c => off.has(JSON.stringify([c.group, c.name]))).length;
+      const li = el('li', null, el('div', { className: 'line' },
+        el('input', { type: 'checkbox', checked: keep, ariaLabel: 'Keep ' + g.name, onchange: async e => { Rules.setGroup(rules, g.name, e.target.checked); await save(); renderGroups(); } }),
+        el('span', { className: 'grow', textContent: (g.name || '(no group)') + ' · ' + g.count + (keep && out ? ' (' + out + ' left out)' : '') }),
+        el('button', { textContent: openGroups.has(g.name) ? 'Hide' : 'Channels', onclick: () => { if (!openGroups.delete(g.name)) openGroups.add(g.name); renderGroups(); } })));
+      if (openGroups.has(g.name)) {
+        li.append(el('ul', null, ...list.map(c => el('li', { className: 'line' },
+          el('input', { type: 'checkbox', disabled: !keep, checked: keep && !off.has(JSON.stringify([c.group, c.name])), ariaLabel: 'Keep ' + c.name,
+            onchange: async e => { Rules.setChannel(rules, c, e.target.checked); await save(); renderGroups(); } }),
+          el('span', { className: 'grow', textContent: c.name })))));
+      }
+      return li;
+    }));
+  }
+
+  // ---------- guide ids ----------
+  function assignments() {
+    const m = new Map();
+    if (guide) for (const a of guide.assign) m.set(JSON.stringify([a[0], a[1], a[2]]), a);
+    return c => m.get(JSON.stringify([c.group, c.name, c.guideId || c.tvgId || '']));
+  }
+  function renderFix() {
+    const filter = $('#ffilter').value, q = $('#fsearch').value.trim().toLowerCase(), of = assignments();
+    const seen = new Set();
+    const list = kept().filter(c => {
+      const k = JSON.stringify([c.group, c.name]);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      if (q && !(c.name + ' ' + c.group).toLowerCase().includes(q)) return false;
+      const a = of(c);
+      if (filter === 'noid') return !c.tvgId && !c.guideId;
+      if (filter === 'noguide') return !a;
+      if (filter === 'other') return !!a && a[4] === 'other-country';
+      if (filter === 'edited') return !!c.guideId;
+      return true;
+    });
+    $('#fcount').textContent = list.length + ' channels' + (guide ? '' : ' · download the guide (Guide tab) to see matches and suggestions');
+    $('#fmore').hidden = list.length <= shown;
+    $('#fix').replaceChildren(...list.slice(0, shown).map(c => fixRow(c, of(c))));
+  }
+  function fixRow(c, a) {
+    const input = el('input', { value: c.guideId, placeholder: c.tvgId || 'guide id', ariaLabel: 'Guide id for ' + c.name, className: 'grow' });
+    const picks = el('div', { className: 'bar' });
+    const set = async id => {
+      Rules.setGuideId(rules, c, id.trim()); c.guideId = id.trim(); await save();
+      status(id.trim() ? 'Saved. Download the guide again to see its programmes.' : 'Removed.');
+      renderFix();
+    };
+    const offer = list => picks.replaceChildren(...(list.length ? list.map(s => el('button', { textContent: s.id + (s.name ? ' · ' + s.name : ''), onclick: () => set(s.id) }))
+      : [el('small', { textContent: 'nothing similar' })]));
+    input.onchange = () => set(input.value);
+    input.oninput = () => { if (suggester && input.value.trim().length > 2) offer(suggester.search(input.value)); };
+    return el('li', null,
+      el('div', null, c.name, el('small', { textContent: c.group + ' · tvg-id: ' + (c.tvgId || 'none') + ' · guide: ' + (a ? a[3] + (a[4] === 'other-country' ? ' (another country)' : '') : 'none') })),
+      el('div', { className: 'line' }, input,
+        el('button', { textContent: 'Suggest', disabled: !suggester, onclick: () => offer(suggester.forChannel(c)) })),
+      picks);
+  }
+
+  // ---------- guide ----------
+  const prefsFor = () => ({ countries: countries || defaults().countries, usLocals: usLocals });
+  const channelList = () => Rules.channelList(kept());
+  function countryCounts() {
+    const m = new Map();
+    for (const c of channelList().channels) { const k = Match.channelCountry(c); if (k) m.set(k, (m.get(k) || 0) + 1); }
+    return Array.from(m).sort((a, b) => b[1] - a[1]);
+  }
+  function defaults() { return { countries: countryCounts().filter(e => e[1] >= 20).map(e => e[0]) }; }
+  function renderGuide() {
+    const chosen = prefsFor().countries;
+    const age = record && record.at ? Math.round((Date.now() - record.at) / 36e5) : null;
+    $('#ginfo').textContent = guide ? 'Guide saved ' + age + ' h ago: ' + guide.assign.length + ' channels matched, ' + guide.stats['other-country'] + ' from another country.' : 'No guide yet.';
+    $('#countries').replaceChildren(...countryCounts().map(e => el('label', { className: 'row' },
+      el('input', { type: 'checkbox', value: e[0], checked: chosen.includes(e[0]), onchange: async x => {
+        const set = new Set(prefsFor().countries);
+        if (x.target.checked) set.add(e[0]); else set.delete(e[0]);
+        countries = Array.from(set);
+        await store.set('prefs:' + pid, { countries: countries, usLocals: usLocals });
+      } }),
+      el('span', { textContent: e[0].toUpperCase() + ' (' + e[1] + ')' }))));
+    $('#uslocals').checked = usLocals;
+    $('#refresh').disabled = busy || !channels.length;
+  }
+
+  function runWorker(msg) {
+    return new Promise((resolve, reject) => {
+      let w;
+      try {
+        const src = 'const parseXmltv=' + parseXmltv.toString() + ';(' + epgWorkerMain.toString() + ')();';
+        w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      } catch (e) { resolve({ noWorker: true }); return; }
+      w.onmessage = m => { w.terminate(); m.data.err ? reject(new Error(m.data.err)) : resolve(m.data); };
+      w.onerror = () => { w.terminate(); resolve({ noWorker: true }); };
+      w.postMessage(msg);
+    });
+  }
+  // Same three routes as the player: direct in a worker, through the host's stream proxy, through mhub.fetch.
+  async function loadFile(url, lo, hi, want) {
+    const base = { lo: lo, hi: hi, want: want }, name = url.split('/').pop();
+    let r = await runWorker(Object.assign({ url: url }, base));
+    if (r.data) { log(name + ': direct'); return r.data; }
+    if (host && host.openStream && !r.noWorker) {
+      let s = null;
+      try {
+        s = await host.openStream({ url: url, cors: true });
+        r = await runWorker(Object.assign({ url: s.url }, base));
+        if (r.data) { log(name + ': host proxy'); return r.data; }
+      } catch (e) { log(name + ': proxy failed: ' + clean(e)); }
+      finally { if (s && host.closeStream) host.closeStream(s.url); }
+    }
+    const res = await (host ? host.fetch(url) : fetch(url));
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const buf = await res.arrayBuffer();
+    const w = await runWorker(Object.assign({ buf: buf.slice(0) }, base));
+    log(name + ': ' + (host ? 'mhub.fetch' : 'fetch'));
+    return w.data || parseXmltv(buf, lo, hi, want, true);
+  }
+  async function loadIndex(url) {
+    const res = await (host ? host.fetch(url) : fetch(url));
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.text();
+  }
+
+  async function refresh(force) {
+    if (busy || !channels.length) return;
+    busy = true; $('#refresh').disabled = true;
+    const mine = pid;
+    status('Downloading the guide…');
+    try {
+      const r = await Refresh.run(Object.assign({
+        list: channelList(), playlistId: mine, store: store, loadIndex: loadIndex, loadFile: loadFile, force: force,
+        onProgress: (i, n, f) => status('Guide file ' + (i + 1) + ' of ' + n + ': ' + f)
+      }, prefsFor()));
+      r.errors.forEach(e => log('guide: ' + e));
+      if (mine === pid) {
+        guide = r.guide; record = await store.get('guide:' + pid);
+        const cat = await store.get('catalog:' + pid);
+        suggester = cat ? Suggest.create(cat) : null;
+        status({ fresh: 'The guide is up to date.', updated: 'Guide updated.', partial: 'Guide updated; some files failed (see Log).',
+          kept: 'Download failed; the previous guide is kept (see Log).', failed: 'Could not get the guide (see Log).' }[r.status]);
+      }
+    } catch (e) { log('guide: ' + clean(e)); status('Guide failed: ' + clean(e)); }
+    busy = false;
+    renderGuide();
+    if ($('#t-fix').classList.contains('on')) renderFix();
+  }
+
+  // ---------- save / export ----------
+  function download(name, body, type) {
+    const a = el('a', { href: URL.createObjectURL(new Blob([body], { type: type })), download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    status('Saved ' + name);
+  }
+  function renderSave() {
+    const u = Rules.apply(channels, rules).unused;
+    $('#rinfo').textContent = rules.excludeGroups.length + ' groups and ' + rules.excludeChannels.length + ' channels left out, ' + rules.guideIds.length + ' guide ids set.';
+    $('#unused').replaceChildren(...u.excludeGroups.map(g => 'group ' + g).concat(u.excludeChannels.concat(u.guideIds).map(a => a[0] + ' / ' + a[1]))
+      .slice(0, 50).map(s => el('li', { textContent: 'No longer in the playlist: ' + s })));
+    for (const id of ['#expM3U', '#expRules', '#expList']) $(id).disabled = !channels.length;
+  }
+
+  // ---------- wiring ----------
+  function tab(name) {
+    for (const b of $('#tabs').children) b.classList.toggle('on', b.dataset.tab === name);
+    for (const s of document.querySelectorAll('section')) s.classList.toggle('on', s.id === 't-' + name);
+    if (name === 'groups') renderGroups();
+    if (name === 'fix') renderFix();
+    if (name === 'guide') renderGuide();
+    if (name === 'save') renderSave();
+  }
+  $('#tabs').onclick = e => { if (e.target.dataset.tab) tab(e.target.dataset.tab); };
+  $('#showUrl').onchange = e => { $('#url').type = e.target.checked ? 'text' : 'password'; };
+  $('#openUrl').onclick = () => { const u = $('#url').value.trim(); if (u) openUrl(u); };
+  $('#file').onchange = async e => { const f = e.target.files[0]; if (f) await openText(await f.text(), 'file:' + f.name, f.name); };
+  $('#gsearch').oninput = renderGroups;
+  $('#gsort').onchange = renderGroups;
+  const bulk = async keep => { for (const g of shownGroups()) Rules.setGroup(rules, g.name, keep); await save(); renderGroups(); };
+  $('#gall').onclick = () => bulk(true);
+  $('#gnone').onclick = () => bulk(false);
+  $('#ffilter').onchange = $('#fsearch').oninput = () => { shown = 100; renderFix(); };
+  $('#fmore').onclick = () => { shown += 100; renderFix(); };
+  $('#uslocals').onchange = async e => { usLocals = e.target.checked; await store.set('prefs:' + pid, { countries: countries, usLocals: usLocals }); };
+  const setCountries = async list => { countries = list; await store.set('prefs:' + pid, { countries: list, usLocals: usLocals }); renderGuide(); };
+  $('#cnone').onclick = () => setCountries([]);
+  $('#call').onclick = () => setCountries(countryCounts().map(e => e[0]));
+  $('#refresh').onclick = () => refresh(true);
+  $('#expM3U').onclick = () => download('playlist-edited.m3u', Rules.exportM3U(text, rules, { repair: $('#repair').checked }), 'audio/x-mpegurl');
+  $('#expRules').onclick = () => download('rules.json', JSON.stringify(rules), 'application/json');
+  $('#expList').onclick = () => download('channels.json', JSON.stringify(channelList()), 'application/json');
+  $('#impRules').onchange = async e => {
+    const f = e.target.files[0];
+    if (!f || !channels.length) return;
+    try { rules = Rules.load(await f.text()); await save(); renderSave(); status('Rules imported.'); }
+    catch (x) { status('Not imported: ' + x.message); }
+    e.target.value = '';
+  };
+
+  renderTop(); renderRecent(); tab('open'); log('ready');
+})();
+</script>
+</body>
+</html>
