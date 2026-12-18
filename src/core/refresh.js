@@ -37,6 +37,15 @@ var Refresh = (function () {
     return { files: files, missing: missing };
   }
 
+  // Only channels of the chosen countries, plus channels with no country marked. Ticking a country limits the guide too.
+  function limitToCountries(list, countries) {
+    if (!countries) return list;
+    return { format: list.format, v: list.v, channels: list.channels.filter(function (c) {
+      var k = M.channelCountry(c);
+      return !k || countries.indexOf(k) >= 0;
+    }) };
+  }
+
   function signature(list, opts) {
     var s = JSON.stringify([list.channels, !!(opts && opts.usLocals), (opts && opts.countries) || null]), h = 0;
     for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
@@ -121,6 +130,6 @@ var Refresh = (function () {
     return { status: errors.length ? 'partial' : 'updated', guide: guide, errors: errors };
   }
 
-  return { BASE: BASE, parseIndex: parseIndex, pickFiles: pickFiles, signature: signature, isDue: isDue, run: run };
+  return { limitToCountries: limitToCountries, BASE: BASE, parseIndex: parseIndex, pickFiles: pickFiles, signature: signature, isDue: isDue, run: run };
 })();
 if (typeof module !== 'undefined') module.exports = Refresh;

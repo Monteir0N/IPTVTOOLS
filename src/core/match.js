@@ -121,6 +121,20 @@ var Match = (function () {
     return n;
   }
 
-  return { want: want, createBuilder: createBuilder, assignTo: assignTo, looseId: looseId, idCountry: idCountry, channelCountry: channelCountry, nameKey: nameKey, nameKeys: nameKeys };
+  // Channels with no tvg-id and no override whose guide entry was found by name in the SAME country.
+  // -> [[channel, guide id]]. Nothing is changed.
+  function fillable(channels, guide) {
+    var m = new Map(), seen = new Set(), out = [];
+    guide.assign.forEach(function (a) { if (a[4] === 'name' && !a[2]) m.set(JSON.stringify([a[0], a[1]]), a[3]); });
+    channels.forEach(function (c) {
+      var k = JSON.stringify([c.group, c.name]), id = m.get(k), cn = channelCountry({ name: c.name, group: c.group, id: '' });
+      if (c.tvgId || c.guideId || !id || seen.has(k) || !cn || idCountry(id) !== cn) return;
+      seen.add(k);
+      out.push([c, id]);
+    });
+    return out;
+  }
+
+  return { fillable: fillable, want: want, createBuilder: createBuilder, assignTo: assignTo, looseId: looseId, idCountry: idCountry, channelCountry: channelCountry, nameKey: nameKey, nameKeys: nameKeys };
 })();
 if (typeof module !== 'undefined') module.exports = Match;

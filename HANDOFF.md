@@ -1,4 +1,4 @@
-# Handoff: IPTV tooling (playlist editor + automatic guide), v0.5.0
+# Handoff: IPTV tooling (playlist editor + automatic guide), v0.6.0
 
 Repository Monteir0N/IPTVTOOLS, to be merged into Monteir0N/IPTV later. Read the player's HANDOFF.md too.
 `playlist-editor.html` in the root is the built page: after `npm run build`, copy `dist/playlist-editor.html` over it.
@@ -71,3 +71,8 @@ Data is in IndexedDB `iptv-tools`, store `kv`: `rules:<id>`, `prefs:<id>` ({coun
 `catalog:<id>` ([[guide id, name]] for suggestions), `recent` ([{url, name}], addresses hold credentials, device only).
 `<id>` = hash of the address or `file:<name>`, so a provider changing the address loses the link: export/import rules.
 The catalogue is only replaced when every guide file loaded. In the player, rules use the player's playlist id.
+- VERIFIED on the owner's device (2026-12-17, v0.5.0, mHub host): PT1 downloaded from epgshare01 through the host proxy
+  (the direct worker fetch did not work), guide updated, `PT: Star Crime HD` (no tvg-id) matched `Star.Crime.HD.pt` by name.
+- v0.6.0: ticking countries limits which channels get a guide (`Refresh.limitToCountries`); `Match.fillable` + buttons
+  fill missing tvg-ids from same-country name matches as `guideIds` rules (kv `fill:<id>` remembers the last fill for undo).
+  Reason: real PT1 test showed 570 of 749 matches were other countries' channels given the Portuguese guide.

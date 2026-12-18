@@ -15,7 +15,7 @@ const gz = chans => zlib.gzipSync(xml(chans));
 let PLAY = '#EXTM3U\n';
 for (let i = 0; i < 22; i++) PLAY += '#EXTINF:-1 tvg-id="c' + i + '.pt" group-title="PT - A",PT: Chan ' + i + '\nhttp://user:pass@example.invalid/' + i + '\n';
 PLAY += '#EXTINF:-1 group-title="PT - B",PT: Star Movies\nhttp://example.invalid/s\n#EXTINF:-1 group-title="PT - B",PT: <img src=x onerror=window.bad=1>\nhttp://example.invalid/x\n';
-const GUIDE = [['c0.pt', 'Chan 0'], ['Star.Movies.HD.pt', 'Something else']];
+const GUIDE = [['c0.pt', 'Chan 0'], ['Star.Movies.HD.pt', 'Star Movies']];
 const INDEX = '<a href="epg_ripper_PT1.xml.gz">x</a>';
 
 async function open(opts) {
@@ -112,6 +112,27 @@ test('plain browser: a file, and the guide read directly in the worker', { skip 
     await p.waitForFunction(() => document.querySelector('#ginfo').textContent.startsWith('Guide saved'));
     await tab(p, 'log');
     assert.match(await p.textContent('#log'), /PT1\.xml\.gz: direct/);
+    assert.deepStrictEqual(t.errors, []);
+  } finally { await t.browser.close(); }
+});
+
+test('fill missing tvg-ids, export carries them, undo removes them', { skip }, async () => {
+  const t = await open({ host: true }), p = t.page;
+  try {
+    await openPlaylist(p);
+    await tab(p, 'guide'); await p.click('#refresh');
+    await p.waitForFunction(() => document.querySelector('#ginfo').textContent.startsWith('Guide saved'));
+    await tab(p, 'fix');
+    assert.strictEqual(await p.textContent('#ffill'), 'Fill missing tvg-ids (1)');
+    await p.click('#ffill');
+    await p.waitForFunction(() => document.querySelector('#status').textContent.startsWith('1 tvg-ids filled'));
+    await tab(p, 'save');
+    const out = await download(p, '#expM3U');
+    assert.ok(out.includes('tvg-id="Star.Movies.HD.pt" group-title="PT - B",PT: Star Movies') || /tvg-id="Star\.Movies\.HD\.pt"[^\n]*,PT: Star Movies\n/.test(out));
+    await tab(p, 'fix'); await p.click('#fundo');
+    await p.waitForFunction(() => document.querySelector('#status').textContent.startsWith('1 filled ids removed'));
+    await tab(p, 'save');
+    assert.strictEqual(await download(p, '#expM3U'), PLAY);
     assert.deepStrictEqual(t.errors, []);
   } finally { await t.browser.close(); }
 });

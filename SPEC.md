@@ -36,3 +36,6 @@ same country first; else a country with the same language; else any country. A n
 `PT `) sets the channel's country and is also tried removed.
 
 Stored record, IndexedDB `guide:<playlistId>`: `{ "at": ms, "tried": ms, "sig": "", "names": ["file names"], "guide": {...} }`.
+
+Countries: only channels of the ticked countries (and channels with no country marked) are matched and kept in the guide.
+Fill missing tvg-ids: only `name` matches whose guide id has the channel's own country; written as `guideIds` rules, one undo.

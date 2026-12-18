@@ -82,3 +82,19 @@ test('a country code before the name, in any usual form', async () => {
     assert.deepStrictEqual(chosen(g)[name], ['Kino.pt', 'name'], name);
   }
 });
+
+const Refresh = require('../src/core/refresh.js');
+test('ticked countries limit the channels; channels without a country stay', () => {
+  const list = { format: 'iptv-channels', v: 1, channels: [ch('PT: a', 'PT - x'), ch('UK: b', 'UK - x'), ch('Plain', 'Misc'), ch('x', 'g', 'x.es')] };
+  assert.deepStrictEqual(Refresh.limitToCountries(list, ['pt']).channels.map(c => c.name), ['PT: a', 'Plain']);
+  assert.strictEqual(Refresh.limitToCountries(list, null), list);
+});
+
+test('fill: only same-country name matches, only without tvg-id or override', async () => {
+  const g = await build([ch('PT: Star Crime', 'PT - x'), ch('UK: Kino', 'UK - x'), ch('Kino2', 'Misc'), ch('PT: Has id', 'PT - x', 'old.pt')],
+    [[['Star.Crime.pt', 'Star Crime'], ['Kino.pt', 'Kino'], ['Kino2.pt', 'Kino2'], ['Has.Id.pt', 'Has Id']]]);
+  const chans = [{ name: 'PT: Star Crime', group: 'PT - x', tvgId: '' }, { name: 'UK: Kino', group: 'UK - x', tvgId: '' },
+    { name: 'Kino2', group: 'Misc', tvgId: '' }, { name: 'PT: Has id', group: 'PT - x', tvgId: 'old.pt' }];
+  assert.deepStrictEqual(Match.fillable(chans, g).map(p => [p[0].name, p[1]]), [['PT: Star Crime', 'Star.Crime.pt']]);
+  assert.ok(chans.every(c => !c.guideId));
+});

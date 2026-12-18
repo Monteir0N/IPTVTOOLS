@@ -1,7 +1,7 @@
 /* app.js - the page: DOM, storage and downloads. All the logic is in ../core. */
 (async () => {
   'use strict';
-  const VERSION = '0.5.0'; // editor page
+  const VERSION = '0.6.0'; // guide limited to ticked countries; fill missing tvg-ids
   const $ = s => document.querySelector(s);
   const host = window.mhub || null;
   const el = (tag, props, ...kids) => {
@@ -39,7 +39,7 @@
   // ---------- state ----------
   let text = '', channels = [], pid = '', label = '';
   let rules = Rules.empty(), guide = null, record = null, suggester = null, countries = null, usLocals = false, busy = false;
-  let shown = 100;
+  let shown = 100, lastFill = null;
   const openGroups = new Set();
   const kept = () => Rules.apply(channels, rules).channels;
   const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
@@ -64,6 +64,7 @@
     const prefs = (await store.get('prefs:' + pid)) || {};
     countries = prefs.countries || null; usLocals = !!prefs.usLocals;
     record = (await store.get('guide:' + pid)) || null;
+    lastFill = (await store.get('fill:' + pid)) || null;
     guide = record && record.guide;
     const cat = await store.get('catalog:' + pid);
     suggester = cat ? Suggest.create(cat) : null;
@@ -71,7 +72,7 @@
     log('opened ' + name + ': ' + chs.length + ' channels, ' + broken + ' cut in two');
     status(chs.length + ' channels' + (broken ? ', ' + broken + ' broken entries (export can repair them)' : ''));
     renderTop(); tab('groups');
-    if (guide && Refresh.isDue(record, Refresh.signature(channelList(), prefsFor()), Date.now())) refresh(false);
+    if (guide && Refresh.isDue(record, Refresh.signature(guideList(), prefsFor()), Date.now())) refresh(false);
   }
 
   async function openUrl(url) {
@@ -147,6 +148,10 @@
     });
     $('#fcount').textContent = list.length + ' channels' + (guide ? '' : ' · download the guide (Guide tab) to see matches and suggestions');
     $('#fmore').hidden = list.length <= shown;
+    const fill = guide ? Match.fillable(kept(), guide).length : 0;
+    $('#ffill').disabled = !fill;
+    $('#ffill').textContent = 'Fill missing tvg-ids' + (guide ? ' (' + fill + ')' : '');
+    $('#fundo').hidden = !(lastFill && lastFill.length);
     $('#fix').replaceChildren(...list.slice(0, shown).map(c => fixRow(c, of(c))));
   }
   function fixRow(c, a) {
@@ -171,6 +176,7 @@
   // ---------- guide ----------
   const prefsFor = () => ({ countries: countries || defaults().countries, usLocals: usLocals });
   const channelList = () => Rules.channelList(kept());
+  const guideList = () => Refresh.limitToCountries(channelList(), prefsFor().countries);
   function countryCounts() {
     const m = new Map();
     for (const c of channelList().channels) { const k = Match.channelCountry(c); if (k) m.set(k, (m.get(k) || 0) + 1); }
@@ -239,7 +245,7 @@
     status('Downloading the guide…');
     try {
       const r = await Refresh.run(Object.assign({
-        list: channelList(), playlistId: mine, store: store, loadIndex: loadIndex, loadFile: loadFile, force: force,
+        list: guideList(), playlistId: mine, store: store, loadIndex: loadIndex, loadFile: loadFile, force: force,
         onProgress: (i, n, f) => status('Guide file ' + (i + 1) + ' of ' + n + ': ' + f)
       }, prefsFor()));
       r.errors.forEach(e => log('guide: ' + e));
@@ -290,6 +296,29 @@
   $('#gall').onclick = () => bulk(true);
   $('#gnone').onclick = () => bulk(false);
   $('#ffilter').onchange = $('#fsearch').oninput = () => { shown = 100; renderFix(); };
+  $('#ffill').onclick = async () => {
+    const todo = guide ? Match.fillable(kept(), guide) : [];
+    if (!todo.length) return;
+    todo.forEach(p => { Rules.setGuideId(rules, p[0], p[1]); p[0].guideId = p[1]; });
+    lastFill = todo.map(p => [p[0].group, p[0].name, p[1]]);
+    await store.set('fill:' + pid, lastFill);
+    await save();
+    status(todo.length + ' tvg-ids filled (same-country matches only). Export the M3U to use them.');
+    renderFix();
+  };
+  $('#fundo').onclick = async () => {
+    const ids = new Map((lastFill || []).map(a => [JSON.stringify([a[0], a[1]]), a[2]]));
+    let n = 0;
+    rules.guideIds = rules.guideIds.filter(a => {
+      if (ids.get(JSON.stringify([a[0], a[1]])) !== a[2]) return true;
+      n++; return false;
+    });
+    channels.forEach(c => { if (ids.get(JSON.stringify([c.group, c.name])) === c.guideId) c.guideId = ''; });
+    lastFill = null; await store.set('fill:' + pid, null);
+    await save();
+    status(n + ' filled ids removed.');
+    renderFix();
+  };
   $('#fmore').onclick = () => { shown += 100; renderFix(); };
   $('#uslocals').onchange = async e => { usLocals = e.target.checked; await store.set('prefs:' + pid, { countries: countries, usLocals: usLocals }); };
   const setCountries = async list => { countries = list; await store.set('prefs:' + pid, { countries: list, usLocals: usLocals }); renderGuide(); };
